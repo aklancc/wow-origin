@@ -17,6 +17,17 @@ function optionalRawId(value: string | number | undefined | null): string | null
   return id ? id : null;
 }
 
+// Normalize Netease image URLs centrally so every mapped entity uses HTTPS.
+// Netease responses may expose the same artwork under different field names.
+function imageUrl(...values: unknown[]): string {
+  const value = values.find((item) => typeof item === 'string' && item.trim());
+  if (typeof value !== 'string') return '';
+  const url = value.trim();
+  if (url.startsWith('//')) return `https:${url}`;
+  if (url.startsWith('http://')) return url.replace(/^http:\/\//i, 'https://');
+  return url;
+}
+
 export function normalizeTimestamp(value: number | string | undefined | null): number | null {
   const timestamp = Number(value) || 0;
   if (!timestamp) return null;
@@ -54,7 +65,7 @@ export function mapCreator(creator: any = {}): Creator {
   return {
     id: toStringId(creator.userId),
     name: creator.nickname || '',
-    avatarUrl: creator.avatarUrl || ''
+    avatarUrl: imageUrl(creator.avatarUrl, creator.avatar, creator.picUrl)
   };
 }
 
@@ -63,7 +74,7 @@ export function mapPlaylist(playlist: any = {}): Playlist {
     id: toStringId(playlist.id),
     name: playlist.name || '',
     description: playlist.description || '',
-    coverUrl: playlist.coverImgUrl || playlist.picUrl || '',
+    coverUrl: imageUrl(playlist.coverImgUrl, playlist.picUrl, playlist.coverUrl, playlist.blurPicUrl),
     trackCount: Number(playlist.trackCount) || 0,
     playCount: Number(playlist.playCount) || 0,
     favorite: playlist.subscribed === true,
@@ -78,7 +89,7 @@ export function mapArtist(artist: any = {}): Artist {
   return {
     id: toStringId(artist.id || artist.mid),
     name: artist.name || '',
-    coverUrl: artist.picUrl || artist.avatar || artist.coverUrl || artist.img1v1Url || ''
+    coverUrl: imageUrl(artist.picUrl, artist.avatar, artist.coverUrl, artist.img1v1Url, artist.coverImgUrl)
   };
 }
 
@@ -87,7 +98,7 @@ export function mapAlbum(album: any = {}): Album {
   return {
     id: toStringId(album.id || album.mid),
     name: album.name || '',
-    coverUrl: album.coverUrl || album.picUrl || album.coverImgUrl || album.img1v1Url || '',
+    coverUrl: imageUrl(album.coverUrl, album.picUrl, album.coverImgUrl, album.blurPicUrl, album.img1v1Url, album.cover, album.imgUrl),
     artistName,
     publishTime: new Date(album.publishTime || album.publishDate || 0).getTime() || null,
   };
@@ -115,8 +126,8 @@ export function mapArtistDetail(artist: any = {}): ArtistDetail {
   return {
     id: toStringId(artist.id || artist.mid),
     name: artist.name || artist.artistName || '',
-    coverUrl: artist.avatar || artist.picUrl || artist.cover || artist.img1v1Url || '',
-    avatarUrl: artist.avatar || artist.picUrl || artist.cover || artist.img1v1Url || '',
+    coverUrl: imageUrl(artist.avatar, artist.picUrl, artist.cover, artist.img1v1Url, artist.coverUrl),
+    avatarUrl: imageUrl(artist.avatar, artist.picUrl, artist.cover, artist.img1v1Url, artist.coverUrl),
     description: artist.briefDesc || artist.desc || artist.description || '',
     tracks: []
   };
@@ -127,14 +138,14 @@ export function mapAlbumDetail(raw: any = {}): AlbumDetail {
   const album: AlbumDetail = {
     id: toStringId(albumSource.id || albumSource.mid),
     name: albumSource.name || raw.name || '',
-    coverUrl: albumSource.picUrl || albumSource.coverUrl || albumSource.coverImgUrl || '',
+    coverUrl: imageUrl(albumSource.picUrl, albumSource.coverUrl, albumSource.coverImgUrl, albumSource.blurPicUrl, albumSource.img1v1Url, albumSource.cover, albumSource.imgUrl),
     description: albumSource.description || albumSource.desc || raw.desc || '',
     genre: albumSource.genre || raw.genre,
     language: albumSource.lan || raw.lan,
     artist: {
       id: toStringId(albumSource.artist?.id || albumSource.artist?.mid),
       name: albumSource.artist?.name || albumSource.artistName || '',
-      coverUrl: albumSource.artist?.picUrl || albumSource.artist?.coverUrl || albumSource.artist?.avatar || ''
+      coverUrl: imageUrl(albumSource.artist?.picUrl, albumSource.artist?.coverUrl, albumSource.artist?.avatar, albumSource.artist?.img1v1Url)
     },
     publishTime: normalizeTimestamp(albumSource.publishTime || albumSource.aDate),
     trackCount: albumSource.trackCount || raw.total_song_num || 0,
