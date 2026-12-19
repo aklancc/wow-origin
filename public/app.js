@@ -366,6 +366,7 @@
     $('account-audio-priority').value = account.audioSourcePriority === 'account' ? 'account' : 'lx';
     updateAudioPriority();
     applyRuntimeCapabilities();
+    renderLuoxueExport(account);
     renderSources(Array.isArray(account.lxSource) ? account.lxSource : []); $('config-message').textContent = '';
     showStep('account-config');
     renderAccountQr();
@@ -518,6 +519,15 @@
       }
     }
   }
+  function renderLuoxueExport(account) {
+    const field = $('account-luoxue-export');
+    const supported = account && ['netease', 'qq', 'kugou'].includes(account.platform);
+    field.classList.toggle('hidden', !supported);
+    $('account-luoxue-url').value = supported
+      ? `${window.location.origin}/lx/${encodeURIComponent(account.apiAccessKey)}.js`
+      : '';
+  }
+
   function renderSources(sources) {
     const list = $('lx-source-list'); list.replaceChildren();
     (sources.length ? sources : ['']).forEach((source) => addSourceInput(source));
@@ -723,7 +733,7 @@
     backToChoose();
     state.accountQrSequence += 1;
     clearTimeout(state.accountQrTimer);
-    $('account-key').textContent = ''; $('account-name').value = '';
+    $('account-key').textContent = ''; $('account-name').value = ''; $('account-luoxue-url').value = ''; $('account-luoxue-export').classList.add('hidden');
     $('account-origin-qr').removeAttribute('src'); $('account-add-link').removeAttribute('href'); $('lx-source-list').replaceChildren();
     $('verify-key').value = ''; $('delete-account').classList.add('hidden');
   }
@@ -819,6 +829,7 @@
   $('address-select').addEventListener('change', renderSelectedAddress);
   $('copy-host').addEventListener('click', () => copyText($('host-value').textContent, $('copy-host')));
   $('copy-key').addEventListener('click', () => copyText($('account-key').textContent, $('copy-key')));
+  $('copy-luoxue-url').addEventListener('click', () => copyText($('account-luoxue-url').value, $('copy-luoxue-url')));
   $('account-name').addEventListener('input', scheduleAccountQr);
   $('choose-create').addEventListener('click', () => { state.mode = 'create'; state.platform = 'qq'; state.kugouEdition = 'standard'; state.account = null; startScan(); });
   document.querySelectorAll('.back-choose').forEach((button) => button.addEventListener('click', backToChoose));
