@@ -4,6 +4,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { platformModules } from './generated/platform-modules.js';
 import { DurableObjectAccountStore } from './account-store';
 import { DurableObjectPropertyStore } from './property-store';
+import { createDurableObjectLoginStateStores } from './login-state-store';
 import { CloudflareLxSourceManager } from './lx-manager';
 
 (globalThis as any).__wowPlatformModules__ = platformModules;
@@ -31,11 +32,13 @@ export class OriginDurableObject extends DurableObject<Env> {
         { ALLOW_DOWNLOAD: env.ALLOW_DOWNLOAD },
         (callback) => ctx.storage.transactionSync(callback)
       );
+      const loginStateStores = createDurableObjectLoginStateStores(ctx.storage.sql as any);
       const lxSourceManager = new CloudflareLxSourceManager();
       this.app = await createApp({
         adminManagementPassword: env.ADMIN_MANAGEMENT_PASSWORD ?? '',
         accountStore,
         propertyStore,
+        loginStateStores,
         lxSourceManager,
         cloudflare: true,
         serveStatic: false,
@@ -44,7 +47,8 @@ export class OriginDurableObject extends DurableObject<Env> {
       return await new Promise<number>((resolve, reject) => {
         const server = http.createServer(this.app);
         server.once('error', reject);
-        server.listen(0, '127.0.0.1', () => {
+        // Workers supports listen(port, callback), but not the hostname overload.
+        server.listen(0, () => {
           server.off('error', reject);
           const address = server.address();
           if (!address || typeof address === 'string') {
