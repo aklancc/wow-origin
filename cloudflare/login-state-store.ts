@@ -2,9 +2,11 @@ import {
   PHONE_LOGIN_TTL_MS,
   QR_LOGIN_TTL_MS,
   type LoginStateStore,
-  type LoginStateStores
+  type LoginStateStores,
+  type PendingLogin,
+  type PendingPhone
 } from '../src/loginState';
-import type { SqlStorage } from './account-store';
+import { sqlRows, type SqlStorage } from './account-store';
 
 type PendingState = { createdAt: number };
 
@@ -13,6 +15,7 @@ type StoredLoginStateRow = {
   value: string;
 };
 
+/** A short-lived login handshake persisted in the Durable Object's SQLite database. */
 class DurableObjectLoginStateStore<T extends PendingState> implements LoginStateStore<T> {
   constructor(
     private readonly sql: SqlStorage,
@@ -20,11 +23,13 @@ class DurableObjectLoginStateStore<T extends PendingState> implements LoginState
   ) {}
 
   async get(key: string): Promise<T | undefined> {
-    const row = this.sql.exec(
-      'SELECT value FROM pending_login_states WHERE kind = ? AND token = ?',
-      this.kind,
-      key
-    ).toArray?.()[0] as { value?: unknown } | undefined;
+    const row = sqlRows<{ value?: unknown }>(
+      this.sql.exec(
+        'SELECT value FROM pending_login_states WHERE kind = ? AND token = ?',
+        this.kind,
+        key
+      )
+    )[0];
     if (!row || typeof row.value !== 'string') return undefined;
     return JSON.parse(row.value) as T;
   }
@@ -52,11 +57,13 @@ class DurableObjectLoginStateStore<T extends PendingState> implements LoginState
   }
 
   async entries(): Promise<Array<[string, T]>> {
-    const rows = this.sql.exec(
-      'SELECT token, value FROM pending_login_states WHERE kind = ?',
-      this.kind
-    ).toArray?.() as StoredLoginStateRow[] | undefined;
-    return (rows ?? []).flatMap((row) => {
+    const rows = sqlRows<StoredLoginStateRow>(
+      this.sql.exec(
+        'SELECT token, value FROM pending_login_states WHERE kind = ?',
+        this.kind
+      )
+    );
+    return rows.flatMap((row) => {
       if (typeof row.token !== 'string' || typeof row.value !== 'string') return [];
       return [[row.token, JSON.parse(row.value) as T]];
     });
@@ -86,8 +93,8 @@ export function createDurableObjectLoginStateStores(sql: SqlStorage): LoginState
     'CREATE INDEX IF NOT EXISTS idx_pending_login_states_created_at ON pending_login_states (kind, created_at)'
   );
 
-  const qr = new DurableObjectLoginStateStore<import('../src/loginState').PendingLogin>(sql, 'qr');
-  const phone = new DurableObjectLoginStateStore<import('../src/loginState').PendingPhone>(sql, 'phone');
+  const qr = new DurableObjectLoginStateStore<PendingLogin>(sql, 'qr');
+  const phone = new DurableObjectLoginStateStore<PendingPhone>(sql, 'phone');
 
   return {
     qr,
