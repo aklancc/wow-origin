@@ -63,7 +63,7 @@ class DurableObjectLoginStateStore<T extends PendingState> implements LoginState
         this.kind
       )
     );
-    return rows.flatMap((row) => {
+    return rows.flatMap((row): Array<[string, T]> => {
       if (typeof row.token !== 'string' || typeof row.value !== 'string') return [];
       return [[row.token, JSON.parse(row.value) as T]];
     });
