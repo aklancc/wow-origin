@@ -289,7 +289,11 @@ class MultiPlatformServer {
         const bodyKey = typeof req.body?.api_access_key === 'string'
           ? req.body.api_access_key.trim()
           : '';
-        if (bodyKey && !this.accountSessions.byAccessKey.has(bodyKey)
+        const pathKey = req.path.startsWith('/lx/')
+          ? /^\/lx\/([^/]+)\.js$/.exec(req.path)?.[1] || ''
+          : '';
+        const requestedKey = bodyKey || pathKey;
+        if (requestedKey && !this.accountSessions.byAccessKey.has(requestedKey)
           && Date.now() - this.accountRefreshAt >= 2_000) {
           await this.refreshAccounts(true);
         }
