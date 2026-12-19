@@ -289,9 +289,10 @@ class MultiPlatformServer {
         const bodyKey = typeof req.body?.api_access_key === 'string'
           ? req.body.api_access_key.trim()
           : '';
-        const pathKey = req.path.startsWith('/lx/')
-          ? /^\/lx\/([^/]+)\.js$/.exec(req.path)?.[1] || ''
-          : '';
+        // Mounted middleware may see a path relative to /lx; originalUrl
+        // keeps the full route and is stable across Express mount points.
+        const originalPath = String(req.originalUrl || '').split('?')[0];
+        const pathKey = /^\/lx\/([^/]+)\.js$/.exec(originalPath)?.[1] || '';
         const requestedKey = bodyKey || pathKey;
         if (requestedKey && !this.accountSessions.byAccessKey.has(requestedKey)
           && Date.now() - this.accountRefreshAt >= 2_000) {
