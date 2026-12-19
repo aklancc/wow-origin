@@ -22,6 +22,81 @@ import { normalizeFragmentedMp4Stream, rebaseMp4Range, sliceByteRange } from './
 import type { LxSourceLifecycle, LxTrackUrlResolver } from './lx-resource/types';
 
 const Result = require('../core/Result');
+
+function buildAccountLuoxueScript(configJson: string): string {
+  const config = JSON.parse(configJson) as { serverURL: string; apiKey: string; source: string };
+  const sourcePrefix = config.source === 'tx' ? 'qq' : config.source === 'wy' ? 'wy' : 'kg';
+  const qualities = config.source === 'wy'
+    ? ['128k', '320k', 'flac', 'flac24bit', 'hires', 'sky', 'master']
+    : config.source === 'kg'
+      ? ['128k', '320k', 'flac', 'flac24bit', 'hires']
+      : ['128k', '320k', 'flac', 'flac24bit'];
+  const configLiteral = JSON.stringify({ serverURL: config.serverURL, apiKey: config.apiKey, sources: [config.source] });
+  return [
+    '/**',
+    ' * @name Wow 音源',
+    ' * @description 由个人 Wow 服务生成的洛雪音乐源',
+    ' * @version v1.0.0',
+    ' * @author wow-origin',
+    ' */',
+    '',
+    'const WOW_CONFIG = ' + configLiteral,
+    "const REQUEST_TIMEOUT_MS = 17000",
+    "const MAX_AUDIO_URL_LENGTH = 2048",
+    'const { EVENT_NAMES, request, on, send } = globalThis.lx',
+    'const SOURCE_PREFIX = ' + JSON.stringify({ [config.source]: sourcePrefix }),
+    "const SOURCE_NAME = 'Wow 音源'",
+    "const QUALITY_MAP = { '128k':'standard', '320k':'exhigh', flac:'lossless', flac24bit:'lossless', hires:'hires', sky:'sky', master:'master' }",
+    "const KUGOU_QUALITY_MAP = { '128k':'standard', '320k':'exhigh', flac:'lossless', flac24bit:'hires', hires:'hires' }",
+    'const SOURCE_QUALITYS = ' + JSON.stringify({ [config.source]: qualities }),
+    "const serverURL = String(WOW_CONFIG.serverURL || '').trim().replace(/\\/+$/, '')",
+    "const apiKey = String(WOW_CONFIG.apiKey || '').trim()",
+    "const enabledSources = WOW_CONFIG.sources || []",
+    "const clientUserAgent = typeof navigator !== 'undefined' && navigator && typeof navigator.userAgent === 'string' ? navigator.userAgent.trim() : ''",
+    'const requestJSON = (url, options) => new Promise((resolve, reject) => {',
+    '  request(url, options, (err, resp, body) => {',
+    '    if (err) return reject(err instanceof Error ? err : new Error(String(err)))',
+    '    let payload = body',
+    "    if (typeof payload === 'string') { try { payload = JSON.parse(payload) } catch {} }",
+    "    const status = resp && typeof resp.statusCode === 'number' ? resp.statusCode : 0",
+    "    if (status < 200 || status >= 300) return reject(new Error(payload && payload.message || 'Wow 服务请求失败 (HTTP ' + (status || 'unknown') + ')'))",
+    "    if (!payload || payload.code !== 200) return reject(new Error(payload && payload.message || 'Wow 服务返回了无效响应'))",
+    '    resolve(payload.data)',
+    '  })',
+    '})',
+    'const getMusicUrl = async ({ source, info }) => {',
+    '  const prefix = SOURCE_PREFIX[source]',
+    "  if (!prefix || !enabledSources.includes(source)) throw new Error('这个账号未启用该音乐源')",
+    "  const qualityMap = source === 'kg' ? KUGOU_QUALITY_MAP : QUALITY_MAP",
+    "  const quality = qualityMap[info && info.type]",
+    "  if (!quality) throw new Error('不支持的音质：' + (info && info.type))",
+    '  const musicInfo = info && info.musicInfo',
+    "  const songmid = source === 'kg' ? musicInfo && (musicInfo.hash ?? musicInfo.songmid) : musicInfo && musicInfo.songmid",
+    "  if (songmid === undefined || songmid === null || songmid === '') throw new Error('缺少歌曲 ID')",
+    "  const id = prefix + ':' + songmid",
+    "  const url = serverURL + '/v1/track/url?id=' + encodeURIComponent(id) + '&quality=' + encodeURIComponent(quality)",
+    "  const headers = { Authorization: 'Bearer ' + apiKey, Accept: 'application/json', 'X-Wow-Client': 'lxmusic' }",
+    "  if (clientUserAgent) headers['User-Agent'] = clientUserAgent",
+    "  const data = await requestJSON(url, { method: 'get', headers, timeout: REQUEST_TIMEOUT_MS })",
+    "  const audioURL = data && data.url",
+    "  if (typeof audioURL !== 'string' || !/^https?:\\/\\//i.test(audioURL)) throw new Error('Wow 服务没有返回合法的播放地址')",
+    "  if (audioURL.length > MAX_AUDIO_URL_LENGTH) throw new Error('播放地址过长，洛雪无法接收')",
+    '  return audioURL',
+    '}',
+    "on(EVENT_NAMES.request, ({ source, action, info }) => {",
+    "  if (action !== 'musicUrl') return Promise.reject(new Error('不支持的 action：' + action))",
+    "  return getMusicUrl({ source, info }).catch(error => {",
+    "    if (typeof console !== 'undefined' && typeof console.error === 'function') console.error('[wow-lx] ' + source + '：', error && error.message || error)",
+    "    return Promise.reject(error)",
+    '  })',
+    '})',
+    'const sources = {}',
+    "for (const source of enabledSources) sources[source] = { name: SOURCE_NAME, type: 'music', actions: ['musicUrl'], qualitys: SOURCE_QUALITYS[source] }",
+    'send(EVENT_NAMES.inited, { sources })',
+    ''
+  ].join('\n');
+}
+
 const Logger = require('../core/Logger');
 
 const platformFactory = require('../platforms/PlatformFactory');
@@ -209,12 +284,17 @@ class MultiPlatformServer {
     if (this.accountStore.reload) {
       // 管理后台和登录流程也会校验 api_access_key；定期同步其他实例的
       // 账号，避免刚在另一实例创建的账号在这里被判定为不存在。
-      this.app!.use(['/app/api', '/login'], async (req: Request, _res: Response, next: NextFunction) => {
+      this.app!.use(['/app/api', '/login', '/lx'], async (req: Request, _res: Response, next: NextFunction) => {
         await this.refreshAccounts(false);
         const bodyKey = typeof req.body?.api_access_key === 'string'
           ? req.body.api_access_key.trim()
           : '';
-        if (bodyKey && !this.accountSessions.byAccessKey.has(bodyKey)
+        // Mounted middleware may see a path relative to /lx; originalUrl
+        // keeps the full route and is stable across Express mount points.
+        const originalPath = String(req.originalUrl || '').split('?')[0];
+        const pathKey = /^\/lx\/([^/]+)\.js$/.exec(originalPath)?.[1] || '';
+        const requestedKey = bodyKey || pathKey;
+        if (requestedKey && !this.accountSessions.byAccessKey.has(requestedKey)
           && Date.now() - this.accountRefreshAt >= 2_000) {
           await this.refreshAccounts(true);
         }
@@ -268,6 +348,31 @@ class MultiPlatformServer {
         }
         next();
       });
+    });
+    // Export a per-account Luoxue JS source. The path token is the account credential;
+    // never cache this response or include the token in logs.
+    this.app!.get('/lx/:key.js', (req: Request, res: Response) => {
+      res.set({
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'private, no-store, max-age=0',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer'
+      });
+      const key = String(req.params.key || '').trim();
+      const session = this.accountSessions.byAccessKey.get(key);
+      if (!key || !session || session.platform === 'ytmusic') {
+        res.status(404).type('text/plain').send('/* Luoxue source not found */');
+        return;
+      }
+      const source = session.platform === 'netease' ? 'wy'
+        : session.platform === 'qq' ? 'tx'
+        : session.platform === 'kugou' ? 'kg' : '';
+      if (!source) {
+        res.status(404).type('text/plain').send('/* Unsupported account platform */');
+        return;
+      }
+      const config = JSON.stringify({ serverURL: req.protocol + '://' + req.get('host'), apiKey: key, source });
+      res.status(200).send(buildAccountLuoxueScript(config));
     });
     this.app!.get('/v1/ytmusic/audio/:id', async (req: Request, res: Response, next: NextFunction) => {
       const verified = verifyStreamRequest(this.accountSessions.sessions, String(req.params.id), req.query);

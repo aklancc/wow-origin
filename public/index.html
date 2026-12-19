@@ -238,6 +238,14 @@
                   </select>
                   <p id="account-audio-priority-hint" class="label"></p>
                 </fieldset>
+                <fieldset id="account-luoxue-export" class="fieldset hidden">
+                  <legend class="fieldset-legend">洛雪音源转换</legend>
+                  <div class="copy-row">
+                    <input id="account-luoxue-url" class="input w-full font-mono" readonly aria-label="洛雪音源地址">
+                    <button id="copy-luoxue-url" class="btn" type="button">复制</button>
+                  </div>
+                  <p class="label">复制地址后，在洛雪音乐的音源管理中导入。此地址包含账号访问凭据，请勿公开分享。</p>
+                </fieldset>
                 <fieldset id="account-lx-source-settings" class="fieldset">
                   <div class="field-heading"><span class="fieldset-legend">账号洛雪源</span><button id="add-lx-source" class="btn btn-ghost btn-xs" type="button">＋ 添加地址</button></div>
                   <div id="lx-source-list" class="source-list"></div>
