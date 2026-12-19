@@ -73,7 +73,8 @@ function buildAccountLuoxueScript(configJson: string): string {
     '  const musicInfo = info && info.musicInfo',
     "  const songmid = source === 'kg' ? musicInfo && (musicInfo.hash ?? musicInfo.songmid) : musicInfo && musicInfo.songmid",
     "  if (songmid === undefined || songmid === null || songmid === '') throw new Error('缺少歌曲 ID')",
-    "  const id = prefix + ':' + songmid",
+    // The Wow adapters expect native platform IDs, not source-prefixed IDs.
+    "  const id = String(songmid)",
     "  const url = serverURL + '/v1/track/url?id=' + encodeURIComponent(id) + '&quality=' + encodeURIComponent(quality)",
     "  const headers = { Authorization: 'Bearer ' + apiKey, Accept: 'application/json', 'X-Wow-Client': 'lxmusic' }",
     "  if (clientUserAgent) headers['User-Agent'] = clientUserAgent",
